@@ -1,0 +1,13 @@
+name: csv_healer_app
+description: Deprecated compatibility facade for the former split app package.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  csv_healer:
+    path: ../..
+  flutter:
+    sdk: flutter

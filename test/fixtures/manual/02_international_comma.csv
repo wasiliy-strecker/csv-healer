@@ -1,0 +1,4 @@
+Customer,Order,Amount,Country
+Example Store,ORD-001,19.95,Germany
+Sample Market,ORD-002,1200.50,Austria
+Demo Trading,ORD-003,-4.25,Switzerland

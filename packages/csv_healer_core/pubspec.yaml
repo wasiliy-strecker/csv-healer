@@ -1,6 +1,6 @@
 name: csv_healer_core
 description: Pure Dart CSV inspection, repair, and export engine for CSV Healer.
-version: 1.0.0
+version: 0.1.0
 publish_to: none
 
 environment:

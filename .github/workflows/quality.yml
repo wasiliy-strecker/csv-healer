@@ -1,8 +1,9 @@
-name: Quality
+name: Quality and Release
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -10,8 +11,42 @@ permissions:
   contents: read
 
 jobs:
+  validate-version:
+    name: Validate version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        name: Read and validate application version
+        shell: bash
+        run: |
+          version="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)(\+.*)?$/\1/p' pubspec.yaml)"
+          if [[ -z "$version" ]]; then
+            echo "Could not read a semantic version from pubspec.yaml." >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match pubspec version $version." >&2
+            exit 1
+          fi
+          for manifest in packages/csv_healer_app/pubspec.yaml packages/csv_healer_core/pubspec.yaml; do
+            package_version="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)(\+.*)?$/\1/p' "$manifest")"
+            if [[ "$package_version" != "$version" ]]; then
+              echo "$manifest version $package_version does not match application version $version." >&2
+              exit 1
+            fi
+          done
+          if [[ ! -f "docs/releases/v$version.md" ]]; then
+            echo "Missing release notes: docs/releases/v$version.md" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   verify:
     name: ${{ matrix.name }}
+    needs: validate-version
     strategy:
       fail-fast: false
       matrix:
@@ -23,8 +58,10 @@ jobs:
             os: windows-latest
             target: windows
     runs-on: ${{ matrix.os }}
+    env:
+      APP_VERSION: ${{ needs.validate-version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.44.6
@@ -43,3 +80,71 @@ jobs:
         run: dart test
       - name: Build native application
         run: flutter build ${{ matrix.target }}
+      - name: Package macOS evaluation build
+        if: matrix.target == 'macos'
+        shell: bash
+        run: |
+          archive="CSV-Healer-${APP_VERSION}-macOS-universal-evaluation-unsigned"
+          staging="dist/$archive"
+          application="build/macos/Build/Products/Release/CSV Healer.app"
+          executable="$application/Contents/MacOS/CSV Healer"
+          codesign --verify --deep --strict "$application"
+          architectures="$(lipo -archs "$executable")"
+          [[ "$architectures" == *arm64* && "$architectures" == *x86_64* ]]
+          mkdir -p "$staging"
+          cp -R "$application" "$staging/"
+          cp README.md LICENSE COMMERCIAL-LICENSE.md EVALUATION-GRANT.md THIRD_PARTY_NOTICES.md "$staging/"
+          ditto -c -k --sequesterRsrc --keepParent "$staging" "dist/$archive.zip"
+      - name: Package Windows evaluation build
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $archive = "CSV-Healer-$env:APP_VERSION-Windows-x64-evaluation-unsigned"
+          $staging = "dist/$archive"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          Copy-Item -Recurse "build/windows/x64/runner/Release/*" $staging
+          Copy-Item README.md, LICENSE, COMMERCIAL-LICENSE.md, EVALUATION-GRANT.md, THIRD_PARTY_NOTICES.md $staging
+          if (-not (Test-Path "$staging/csv_healer.exe")) {
+            throw "Windows executable is missing from the release package."
+          }
+          Compress-Archive -Path $staging -DestinationPath "dist/$archive.zip"
+      - name: Upload release package
+        uses: actions/upload-artifact@v7
+        with:
+          name: csv-healer-release-${{ matrix.target }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub prerelease
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [validate-version, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP_VERSION: ${{ needs.validate-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download release packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: csv-healer-release-*
+          merge-multiple: true
+          path: dist
+      - name: Create checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+      - name: Create GitHub prerelease
+        shell: bash
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/*.zip \
+            dist/SHA256SUMS.txt \
+            --verify-tag \
+            --prerelease \
+            --title "CSV Healer v${APP_VERSION} Preview" \
+            --notes-file "docs/releases/v${APP_VERSION}.md"

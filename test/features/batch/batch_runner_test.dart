@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:csv_healer/csv_healer.dart';
 import 'package:csv_healer_core/csv_healer_core.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
 
 void main() {
   test('skips structurally suspicious files and continues the batch', () async {
@@ -31,26 +32,35 @@ void main() {
   });
 
   test('uses collision-safe names and never overwrites an original', () async {
+    final outputDirectory = path.join(path.separator, 'output');
     final gateway = _MemoryBatchGateway(
-      existing: {'/output/orders_repariert.csv'},
+      existing: {path.join(outputDirectory, 'orders_repariert.csv')},
     );
     final runner = BatchRunner(fileGateway: gateway);
 
     final result = await runner.run(
-      jobs: [_job('orders.csv', 'Name;Wert\nA;1', path: '/output/orders.csv')],
-      outputDirectory: '/output',
+      jobs: [
+        _job(
+          'orders.csv',
+          'Name;Wert\nA;1',
+          path: path.join(outputDirectory, 'orders.csv'),
+        ),
+      ],
+      outputDirectory: outputDirectory,
       profile: BuiltInRepairProfiles.excelGermany,
       cancellationToken: BatchCancellationToken(),
       onChanged: (_) {},
     );
 
-    expect(result.single.outputPath, '/output/orders_repariert_2.csv');
-    expect(gateway.writes.keys, ['/output/orders_repariert_2.csv']);
+    final expectedPath = path.join(outputDirectory, 'orders_repariert_2.csv');
+    expect(result.single.outputPath, expectedPath);
+    expect(gateway.writes.keys, [expectedPath]);
   });
 
   test(
     'reserves distinct names for concurrent files with equal names',
     () async {
+      final outputDirectory = path.join(path.separator, 'output');
       final gateway = _MemoryBatchGateway();
       final runner = BatchRunner(
         fileGateway: gateway,
@@ -59,18 +69,26 @@ void main() {
 
       final result = await runner.run(
         jobs: [
-          _job('orders.csv', 'Name;Wert\nA;1', path: '/a/orders.csv'),
-          _job('orders.csv', 'Name;Wert\nB;2', path: '/b/orders.csv'),
+          _job(
+            'orders.csv',
+            'Name;Wert\nA;1',
+            path: path.join(path.separator, 'a', 'orders.csv'),
+          ),
+          _job(
+            'orders.csv',
+            'Name;Wert\nB;2',
+            path: path.join(path.separator, 'b', 'orders.csv'),
+          ),
         ],
-        outputDirectory: '/output',
+        outputDirectory: outputDirectory,
         profile: BuiltInRepairProfiles.excelGermany,
         cancellationToken: BatchCancellationToken(),
         onChanged: (_) {},
       );
 
       expect(result.map((job) => job.outputPath).toSet(), {
-        '/output/orders_repariert.csv',
-        '/output/orders_repariert_2.csv',
+        path.join(outputDirectory, 'orders_repariert.csv'),
+        path.join(outputDirectory, 'orders_repariert_2.csv'),
       });
       expect(gateway.writes, hasLength(2));
     },

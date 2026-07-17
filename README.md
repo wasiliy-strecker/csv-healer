@@ -18,6 +18,12 @@ CSV Healer is a desktop-first Flutter application for inspecting, repairing, and
 - Batch queue with two-file concurrency, cancellation, progress, and failure isolation
 - Collision-safe output names; originals are never silently overwritten
 
+## Preview downloads
+
+Source code and native evaluation builds are published on the [GitHub Releases page](https://github.com/wasiliy-strecker/csv-healer/releases). The current `v0.1.0` preview provides a universal macOS app and a Windows x64 build.
+
+> Preview binaries are not yet signed or notarized. macOS Gatekeeper or Windows SmartScreen may therefore require explicit approval before starting the application. Review the source and checksums before running a downloaded build. Production signing and platform installers are planned for a later release.
+
 ## Architecture
 
 ```mermaid
